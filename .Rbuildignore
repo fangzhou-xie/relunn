@@ -1,0 +1,9 @@
+^LICENSE\.md$
+^relunn\.Rproj$
+^\.Rproj\.user$
+^docs$
+^\.claude$
+^\.remember$
+^\.superpowers$
+^_pkgdown\.yml$
+^pkgdown$

@@ -1,0 +1,10 @@
+.Rproj.user
+relunn.Rproj
+.remember
+.superpowers
+.claude
+docs
+.Rhistory
+.RData
+*.Rcheck/
+*.tar.gz
