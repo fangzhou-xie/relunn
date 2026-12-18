@@ -8,10 +8,11 @@ Description: Fits deep ReLU neural networks with bounded parameters by least
     squares, following Schmidt-Hieber (2020) <doi:10.1214/19-AOS1875>, and uses
     them as the base learners of the X-learner of Künzel et al. (2019)
     <doi:10.1073/pnas.1804597116> to estimate conditional average treatment effects.
-Imports: torch (>= 0.17.0)
+Imports: stats, torch (>= 0.17.0)
 Suggests: testthat (>= 3.0.0)
 Config/testthat/edition: 3
 License: MIT + file LICENSE
 Config/roxygen2/version: 8.1.0
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
+URL: https://fangzhou-xie.github.io/relunn/

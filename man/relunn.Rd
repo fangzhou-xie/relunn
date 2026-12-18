@@ -2,9 +2,13 @@
 % Please edit documentation in R/relunn.R
 \name{relunn}
 \alias{relunn}
+\alias{relunn.default}
+\alias{relunn.formula}
 \title{Fit a deep ReLU network by least squares}
 \usage{
-relunn(
+relunn(x, ...)
+
+\method{relunn}{default}(
   x,
   y,
   depth = NULL,
@@ -17,13 +21,24 @@ relunn(
   batch_size = 256,
   lr = 0.001,
   device = "cpu",
-  seed = NULL
+  seed = NULL,
+  ...
 )
+
+\method{relunn}{formula}(formula, data, subset, na.action, ...)
 }
 \arguments{
 \item{x}{Covariates: a numeric matrix with one row per observation, a
 numeric vector (read as a single covariate), or a data frame whose
-columns are all numeric. Missing and infinite values are an error.}
+columns are all numeric. Missing and infinite values are an error.
+When the first argument of the call is a formula, the formula interface
+is used instead; see \code{formula}.}
+
+\item{...}{In the formula interface: the arguments of the matrix interface
+other than \code{x} and \code{y}, that is \code{depth}, \code{width}, \code{a}, \code{dropout},
+\code{bound}, \code{rescale}, \code{steps}, \code{batch_size}, \code{lr}, \code{device} and \code{seed}. In
+the matrix interface: not used, and \strong{any argument that arrives here is
+an error}, for example one with a misspelt name.}
 
 \item{y}{Outcomes: a numeric vector with one value per row of \code{x}. Missing
 and infinite values are an error. See the section on the scale of the
@@ -82,6 +97,27 @@ the batches and the units that dropout switches off are drawn; that seed
 stays set after \code{relunn()} returns. R's own random number generator is
 neither used nor changed, so \code{set.seed()} does not make a fit
 reproducible.}
+
+\item{formula}{A formula of the form \code{outcome ~ covariates}, for example
+\code{y ~ x1 + x2}. See the section on the formula interface for what the
+right-hand side may contain. \strong{The formula interface is selected when
+the first argument of the call is a formula}, given by position or as
+\verb{formula =}. \code{relunn(data = df, formula = y ~ x1)}, with \code{data} first,
+does not work.}
+
+\item{data}{A data frame that holds the variables of \code{formula}. A variable
+that is not a column of \code{data} is looked for in the place where the
+formula was written; \code{data} may be omitted, and all variables are then
+looked for there.}
+
+\item{subset}{Optional. The rows of \code{data} to use, as an expression that is
+evaluated in \code{data}, for example \code{x1 > 0}; as in \code{\link[stats:lm]{stats::lm()}}.}
+
+\item{na.action}{Optional. A function that says what is done with the rows
+that have a missing value in a variable of \code{formula}, as in
+\code{\link[stats:lm]{stats::lm()}}. When it is not given, the \code{na.action} setting of
+\code{\link[=options]{options()}} is used, which is \code{\link[stats:na.omit]{stats::na.omit()}} unless it was changed:
+\strong{such rows are dropped}. \code{na.action = na.fail} makes them an error.}
 }
 \value{
 An object of class \code{"relunn"}: a list with the elements
@@ -94,6 +130,21 @@ object holds no torch object, so it can be saved with \code{\link[=saveRDS]{save
 each covariate in \code{x}, or \code{NULL} when \code{rescale = FALSE};
 \item \code{n}, \code{d}: the number of observations and of covariates, as integers.
 }
+
+A fit made with a formula has four more elements, from which
+\code{\link[=predict.relunn]{predict()}} builds the covariates of new data:
+\itemize{
+\item \code{terms}: the terms of the formula without the outcome, with the global
+environment as their environment (see the section on the formula
+interface);
+\item \code{xlevels}: the levels of each factor covariate in the rows used for
+fitting, or \code{NULL} when no covariate is a factor;
+\item \code{contrasts}: the coding of each factor covariate, as
+\code{\link[stats:model.matrix]{stats::model.matrix()}} reports it, or \code{NULL} when no covariate is a
+factor;
+\item \code{na.action}: the rows that were dropped for a missing value, or \code{NULL}
+when none was.
+}
 }
 \description{
 Fits a fully connected (dense) ReLU network to the outcomes \code{y} given the
@@ -101,6 +152,81 @@ covariates \code{x}, by minimising the mean squared error with Adam on random
 batches. The depth and the width follow the sample size through
 \code{\link[=relunn_architecture]{relunn_architecture()}} unless they are set by hand.
 }
+\details{
+There are \strong{two ways to call \code{relunn()}}:
+\itemize{
+\item the matrix interface, \code{relunn(x, y, ...)}, with a numeric matrix of
+covariates and a vector of outcomes;
+\item the formula interface, \code{relunn(y ~ x1 + x2, data = df, ...)}, with a
+formula and a data frame, as in \code{\link[stats:lm]{stats::lm()}}.
+}
+
+The formula interface builds a numeric matrix and a vector from the formula
+and passes them to the matrix interface, so the two give the same fit for
+the same numbers. They differ in one respect: \strong{with a formula, rows with a
+missing value are dropped by default, while the matrix interface stops with
+an error}.
+}
+\section{The formula interface}{
+
+In \code{relunn(y ~ x1 + x2, data = df)} the outcome is on the left of \code{~} and
+the covariates are on the right. The variables are looked for in \code{data}
+and, when they are not found there, in the place where the formula was
+written. The right-hand side is read as by \code{\link[stats:lm]{stats::lm()}}:
+\itemize{
+\item \code{y ~ .} uses every column of \code{data} other than \code{y} as a covariate;
+\item a transformation such as \code{log(x1 + 1)} is computed when fitting and
+computed again by \code{\link[=predict.relunn]{predict()}} on new data;
+\item \strong{a factor or character covariate becomes several numeric columns}.
+Under R's default contrasts, an unordered factor or a character variable
+becomes 0/1 dummy columns, one for each of its levels except the first.
+An ordered factor, or a factor that carries contrasts of its own, is
+coded as \code{\link[stats:model.matrix]{stats::model.matrix()}} codes it. The coding of the fit is
+stored, and \code{\link[=predict.relunn]{predict()}} codes new data in the same
+way, whatever the \code{contrasts} setting of \code{\link[=options]{options()}} is by then. A level
+that no row used for fitting has (after \code{subset} and the removal of
+missing values) gets no column, and is unknown at prediction;
+\item \strong{the intercept is dropped}: the column of ones that \code{lm()} would add is
+removed, because the network needs no constant column;
+\item \code{offset()} is an error: a network has no term that is added to its
+predictions unchanged.
+}
+
+The covariates built in this way form a numeric matrix. What this page
+says about \code{x} holds for that matrix: \code{rescale} maps each of its columns
+(the columns of a factor included) to \eqn{[0, 1]}, and the element \code{d}
+of the fit is its number of columns.
+
+\code{subset} and \code{na.action} work as in \code{lm()}. \strong{Rows with a missing value in
+the outcome or in a covariate are dropped by default}; the fit records
+them in its element \code{na.action}. With \code{na.action = na.fail} such a row is
+an error.
+
+\strong{The fit does not keep the environment in which the formula was
+written.} An R formula remembers the place where it was written, and a
+fit that stored it would take every object of that place along when it is
+saved with \code{\link[=saveRDS]{saveRDS()}} or returned from a parallel worker. The fit stores
+the global environment in its place. \strong{The cost is at prediction}:
+whatever the formula uses that is not a column of \code{newdata} is then looked
+for from the global environment, and no longer in the place where the fit
+was made. For a fit made inside a function, this has two consequences.
+\itemize{
+\item A variable or a function that is local to that function is not found.
+After \code{y ~ poly(x1, k)} with a local variable \code{k}, or \code{y ~ sq(x1)} with
+a function \code{sq} defined inside the function, the fit works but
+\code{predict()} stops with an error.
+\item \strong{If the global environment holds another object of the same name,
+that one is used, without an error or a warning, and the predictions
+are silently different.} After \code{y ~ I(x1 * k)} with a local \code{k = 2},
+\code{predict()} multiplies by a global \code{k = 10} if there is one.
+}
+
+\strong{A formula should therefore use only columns of \code{data} and functions
+that are available from the global environment or an attached package.}
+A constant is best written into the formula (\code{poly(x1, 2)}) or made a
+column of \code{data}.
+}
+
 \section{The fitted network}{
 
 The fitted network is in the class of networks of the paper this package
@@ -162,6 +288,14 @@ y <- sin(2 * pi * x[, 1]) + x[, 2]^2 + rnorm(200, sd = 0.5)
 fit <- relunn(x, y, steps = 50, seed = 1)
 fit
 predict(fit, x[1:5, ])
+
+# The formula interface. The factor `g` (four levels) becomes three dummy
+# columns, so the network has five covariates.
+df <- data.frame(y = y, x1 = x[, 1], x2 = x[, 2], g = gl(4, 50))
+fit <- relunn(y ~ x1 + x2 + g, data = df, steps = 50, seed = 1)
+fit
+# New data need the covariates only, not the outcome.
+predict(fit, df[1:5, c("x1", "x2", "g")])
 \dontshow{\}) # examplesIf}
 }
 \references{

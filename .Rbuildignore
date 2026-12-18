@@ -7,3 +7,5 @@
 ^\.superpowers$
 ^_pkgdown\.yml$
 ^pkgdown$
+^\.github$
+^README\.Rmd$

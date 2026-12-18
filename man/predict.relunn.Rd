@@ -9,12 +9,31 @@
 \arguments{
 \item{object}{A fit returned by \code{\link[=relunn]{relunn()}}.}
 
-\item{newdata}{Covariates at which to predict, in one of the forms that
+\item{newdata}{Covariates at which to predict. What it must be depends on
+how the fit was made.
+
+For a fit made with the matrix interface: one of the forms that
 \code{\link[=relunn]{relunn()}} accepts for \code{x}, with the same number of columns as the data
 used for fitting and in the same order. Columns are matched by position,
 not by name. A numeric vector is always read as a single covariate; to
 predict at one point of several covariates, pass a matrix with one row,
-for example \code{x[1, , drop = FALSE]}.}
+for example \code{x[1, , drop = FALSE]}.
+
+\strong{For a fit made with a formula: a data frame} that holds the variables
+of the covariates, found by name; the outcome is not needed. The
+covariates are built from it as when fitting: transformations are
+computed again, and a factor or character column gets the columns and
+the coding of the fit,
+whichever of its levels occur in \code{newdata}. \strong{Each variable must be of
+the type it had when fitting}: a number stays a number, and a factor is
+given as a factor or as text. These are errors: a level that no row used
+for fitting had, a variable of another type, a variable that is absent,
+and a missing value (no row is dropped at prediction). A factor in
+\code{newdata} that carries contrasts of its own gets R's warning "contrasts
+dropped"; the coding of the fit is used. Whatever the formula uses that
+is not a column of \code{newdata} is looked for from the global environment,
+\strong{which can give wrong predictions without an error}; see the section
+on the formula interface in \code{\link[=relunn]{relunn()}}.}
 
 \item{...}{Not used. It is there because the generic \code{\link[stats:predict]{stats::predict()}}
 has it.}

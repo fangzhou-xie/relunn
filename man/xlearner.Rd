@@ -2,15 +2,30 @@
 % Please edit documentation in R/xlearner.R
 \name{xlearner}
 \alias{xlearner}
+\alias{xlearner.default}
+\alias{xlearner.formula}
 \title{X-learner with ReLU networks}
 \usage{
-xlearner(x, y, w, omega = 0.5, bound = Inf, rescale = TRUE, seed = NULL, ...)
+xlearner(x, ...)
+
+\method{xlearner}{default}(x, y, w, omega = 0.5, bound = Inf, rescale = TRUE, seed = NULL, ...)
+
+\method{xlearner}{formula}(formula, data, subset, na.action, ...)
 }
 \arguments{
 \item{x}{Covariates of all observations, treated and control: a numeric
 matrix with one row per observation, a numeric vector (read as a single
 covariate), or a data frame whose columns are all numeric. Missing and
-infinite values are an error.}
+infinite values are an error. When the first argument of the call is a
+formula, the formula interface is used instead; see \code{formula}.}
+
+\item{...}{Further arguments \strong{passed to \code{\link[=relunn]{relunn()}}} for each of the four
+networks: \code{depth}, \code{width}, \code{a}, \code{dropout}, \code{steps}, \code{batch_size}, \code{lr}
+and \code{device}. A \code{depth} or \code{width} given here is used for all four
+networks, in place of the rule that follows the group sizes. An argument
+that \code{\link[=relunn]{relunn()}} does not have, for example one with a misspelt name, is
+an error. In the formula interface, \code{...} also takes the other arguments
+of the matrix interface: \code{omega}, \code{bound}, \code{rescale} and \code{seed}.}
 
 \item{y}{Outcomes: a numeric vector with one value per row of \code{x}. Missing
 and infinite values are an error. The outcomes are used as they are; see
@@ -25,8 +40,14 @@ Missing values are an error.}
 or a function. A function is called by \code{\link[=predict.xlearner]{predict()}}
 with the covariates at which to predict, as a numeric matrix with one row
 per point and on their original scale (before any rescaling), and must
-return one number in \eqn{[0, 1]} per row. Künzel et al. (2019) recommend
-an estimate of the propensity score.}
+return one number in \eqn{[0, 1]} per row. \strong{For a fit made with a
+formula, that matrix is the one built from the formula}: its columns
+are the covariates after any transformation, with a factor as the
+columns it was coded into (its dummy columns under R's default
+contrasts), named as \code{\link[stats:model.matrix]{stats::model.matrix()}} names them (for example
+\code{x1}, \code{log(x1 + 1)} or \code{gb} for the level \code{b} of a factor \code{g}), again on
+their original scale. Künzel et al. (2019) recommend an estimate of the
+propensity score.}
 
 \item{bound}{Bound on the response functions: a single positive number.
 \code{mu0} and \code{mu1} are fitted with \code{bound}, \code{tau0} and \code{tau1} with
@@ -48,10 +69,26 @@ As in \code{\link[=relunn]{relunn()}}, these set torch's global random seed, and
 does not make a fit reproducible. With \code{NULL}, none of the four fits is
 seeded.}
 
-\item{...}{Further arguments \strong{passed to \code{\link[=relunn]{relunn()}}} for each of the four
-networks: \code{depth}, \code{width}, \code{a}, \code{dropout}, \code{steps}, \code{batch_size}, \code{lr}
-and \code{device}. A \code{depth} or \code{width} given here is used for all four
-networks, in place of the rule that follows the group sizes.}
+\item{formula}{A formula of the form \code{outcome ~ covariates | treatment},
+for example \code{y ~ x1 + x2 | treat}. See the section on the formula
+interface. \strong{The formula interface is selected when the first argument
+of the call is a formula}, given by position or as \verb{formula =}.
+\code{xlearner(data = df, formula = y ~ x1 | treat)}, with \code{data} first, does
+not work.}
+
+\item{data}{A data frame that holds the variables of \code{formula}. A variable
+that is not a column of \code{data} is looked for in the place where the
+formula was written; \code{data} may be omitted, and all variables are then
+looked for there.}
+
+\item{subset}{Optional. The rows of \code{data} to use, as an expression that is
+evaluated in \code{data}, for example \code{x1 > 0}; as in \code{\link[stats:lm]{stats::lm()}}.}
+
+\item{na.action}{Optional. A function that says what is done with the rows
+that have a missing value in the outcome, a covariate or the treatment,
+as in \code{\link[stats:lm]{stats::lm()}}. When it is not given, the \code{na.action} setting of
+\code{\link[=options]{options()}} is used, which is \code{\link[stats:na.omit]{stats::na.omit()}} unless it was changed:
+\strong{such rows are dropped}. \code{na.action = na.fail} makes them an error.}
 }
 \value{
 An object of class \code{"xlearner"}: a list with the elements
@@ -66,6 +103,21 @@ covariates that were already rescaled;
 \item \code{n0}, \code{n1}, \code{d}: the sizes of the control and treated groups and the
 number of covariates, as integers.
 }
+
+A fit made with a formula has four more elements, from which
+\code{\link[=predict.xlearner]{predict()}} builds the covariates of new data:
+\itemize{
+\item \code{terms}: the terms of the covariates (neither the outcome nor the
+treatment is part of them), with the global environment as their
+environment;
+\item \code{xlevels}: the levels of each factor covariate in the rows used for
+fitting, or \code{NULL} when no covariate is a factor;
+\item \code{contrasts}: the coding of each factor covariate, as
+\code{\link[stats:model.matrix]{stats::model.matrix()}} reports it, or \code{NULL} when no covariate is a
+factor;
+\item \code{na.action}: the rows that were dropped for a missing value, or \code{NULL}
+when none was.
+}
 }
 \description{
 Estimates the conditional average treatment effect (CATE),
@@ -77,6 +129,78 @@ response networks use \code{bound} and the two CATE networks \code{2 * bound}, e
 imposed by truncating the predictions and not as a constraint during
 training, as described in the section on the fitted network in \code{\link[=relunn]{relunn()}}.
 }
+\details{
+There are \strong{two ways to call \code{xlearner()}}:
+\itemize{
+\item the matrix interface, \code{xlearner(x, y, w, ...)}, with a numeric matrix of
+covariates, a vector of outcomes and a vector of treatment indicators;
+\item the formula interface, \code{xlearner(y ~ x1 + x2 | treat, data = df, ...)},
+with a formula and a data frame.
+}
+
+The formula interface builds the matrix and the two vectors from the
+formula and passes them to the matrix interface, so the two give the same
+fit for the same numbers. They differ in one respect: \strong{with a formula,
+rows with a missing value are dropped by default, while the matrix
+interface stops with an error}.
+}
+\section{The formula interface}{
+
+The formula has the form \strong{\code{outcome ~ covariates | treatment}}: the
+outcome on the left of \code{~}; on the right the covariates, then a bar \code{|},
+then the treatment. A formula without a bar, with more than one bar, or
+without an outcome is an error.
+
+The covariates are read as in \code{\link[=relunn]{relunn()}} (see the section on the formula
+interface there): a transformation such as \code{log(x1 + 1)} is allowed; \strong{a
+factor or character covariate becomes several numeric columns}, which
+are 0/1 dummy columns under R's default contrasts, and the coding of the
+fit is used again at prediction; \strong{the intercept is dropped}; \code{offset()}
+is an error.
+
+The treatment part is an expression that is evaluated in \code{data} like the
+other variables. It may be the name of a column, such as \code{treat}, or a
+comparison, such as \code{treat == 1} or \code{group == "treated"}. Its values must
+be what the matrix interface accepts for \code{w}: logical (\code{TRUE} = treated),
+or the numbers 0 (control) and 1 (treated).
+
+\strong{With a dot, the treatment is not a covariate}: in \code{y ~ . | treat} the
+dot stands for every column of \code{data} other than \code{y} and \code{treat}. More
+generally, every variable named in the treatment part is left out, for
+example \code{group} in \code{y ~ . | group == "treated"}. \strong{A formula with a dot
+needs a data frame as \code{data}}: with a \code{data} of another kind, such as a
+list, it is an error, and the covariates must be named.
+
+\code{subset} and \code{na.action} work as in \code{\link[stats:lm]{stats::lm()}}. \strong{A row with a missing
+value in the outcome, in a covariate or in the treatment is dropped by
+default}, from all three alike; the fit records the dropped rows in its
+element \code{na.action}. With \code{na.action = na.fail} such a row is an error.
+
+As in \code{\link[=relunn]{relunn()}}, \strong{the fit does not keep the environment in which the
+formula was written}, so that saving the fit with \code{\link[=saveRDS]{saveRDS()}}, or
+returning it from a parallel worker, does not take every object of that
+place along. The fit stores the global environment in its place.
+\strong{The cost is at prediction}:
+whatever the formula uses that is not a column of \code{newdata} is then looked
+for from the global environment, and no longer in the place where the fit
+was made. For a fit made inside a function, this has two consequences.
+\itemize{
+\item A variable or a function that is local to that function is not found.
+After \code{y ~ poly(x1, k)} with a local variable \code{k}, or \code{y ~ sq(x1)} with
+a function \code{sq} defined inside the function, the fit works but
+\code{predict()} stops with an error.
+\item \strong{If the global environment holds another object of the same name,
+that one is used, without an error or a warning, and the predictions
+are silently different.} After \code{y ~ I(x1 * k)} with a local \code{k = 2},
+\code{predict()} multiplies by a global \code{k = 10} if there is one.
+}
+
+\strong{A formula should therefore use only columns of \code{data} and functions
+that are available from the global environment or an attached package.}
+A constant is best written into the formula (\code{poly(x1, 2)}) or made a
+column of \code{data}.
+}
+
 \section{The four networks}{
 
 Write "control group" for the observations with \code{w = 0} (there are
@@ -148,6 +272,13 @@ y <- sin(2 * pi * x[, 1]) + w * (2 * x[, 2] - 1) + rnorm(n, sd = 0.25)
 fit <- xlearner(x, y, w, steps = 50, seed = 1)
 fit
 predict(fit, x[1:5, ])
+
+# The formula interface: outcome ~ covariates | treatment.
+df <- data.frame(y = y, x1 = x[, 1], x2 = x[, 2], treat = w)
+fit <- xlearner(y ~ x1 + x2 | treat, data = df, steps = 50, seed = 1)
+fit
+# New data need the covariates only, neither the outcome nor the treatment.
+predict(fit, df[1:5, c("x1", "x2")])
 \dontshow{\}) # examplesIf}
 }
 \references{

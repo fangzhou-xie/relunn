@@ -154,6 +154,72 @@ check_outcome <- function(y, n) {
 #' batches. The depth and the width follow the sample size through
 #' [relunn_architecture()] unless they are set by hand.
 #'
+#' There are **two ways to call `relunn()`**:
+#' * the matrix interface, `relunn(x, y, ...)`, with a numeric matrix of
+#'   covariates and a vector of outcomes;
+#' * the formula interface, `relunn(y ~ x1 + x2, data = df, ...)`, with a
+#'   formula and a data frame, as in [stats::lm()].
+#'
+#' The formula interface builds a numeric matrix and a vector from the formula
+#' and passes them to the matrix interface, so the two give the same fit for
+#' the same numbers. They differ in one respect: **with a formula, rows with a
+#' missing value are dropped by default, while the matrix interface stops with
+#' an error**.
+#'
+#' @section The formula interface:
+#' In `relunn(y ~ x1 + x2, data = df)` the outcome is on the left of `~` and
+#' the covariates are on the right. The variables are looked for in `data`
+#' and, when they are not found there, in the place where the formula was
+#' written. The right-hand side is read as by [stats::lm()]:
+#' * `y ~ .` uses every column of `data` other than `y` as a covariate;
+#' * a transformation such as `log(x1 + 1)` is computed when fitting and
+#'   computed again by [`predict()`][predict.relunn] on new data;
+#' * **a factor or character covariate becomes several numeric columns**.
+#'   Under R's default contrasts, an unordered factor or a character variable
+#'   becomes 0/1 dummy columns, one for each of its levels except the first.
+#'   An ordered factor, or a factor that carries contrasts of its own, is
+#'   coded as [stats::model.matrix()] codes it. The coding of the fit is
+#'   stored, and [`predict()`][predict.relunn] codes new data in the same
+#'   way, whatever the `contrasts` setting of [options()] is by then. A level
+#'   that no row used for fitting has (after `subset` and the removal of
+#'   missing values) gets no column, and is unknown at prediction;
+#' * **the intercept is dropped**: the column of ones that `lm()` would add is
+#'   removed, because the network needs no constant column;
+#' * `offset()` is an error: a network has no term that is added to its
+#'   predictions unchanged.
+#'
+#' The covariates built in this way form a numeric matrix. What this page
+#' says about `x` holds for that matrix: `rescale` maps each of its columns
+#' (the columns of a factor included) to \eqn{[0, 1]}, and the element `d`
+#' of the fit is its number of columns.
+#'
+#' `subset` and `na.action` work as in `lm()`. **Rows with a missing value in
+#' the outcome or in a covariate are dropped by default**; the fit records
+#' them in its element `na.action`. With `na.action = na.fail` such a row is
+#' an error.
+#'
+#' **The fit does not keep the environment in which the formula was
+#' written.** An R formula remembers the place where it was written, and a
+#' fit that stored it would take every object of that place along when it is
+#' saved with [saveRDS()] or returned from a parallel worker. The fit stores
+#' the global environment in its place. **The cost is at prediction**:
+#' whatever the formula uses that is not a column of `newdata` is then looked
+#' for from the global environment, and no longer in the place where the fit
+#' was made. For a fit made inside a function, this has two consequences.
+#' * A variable or a function that is local to that function is not found.
+#'   After `y ~ poly(x1, k)` with a local variable `k`, or `y ~ sq(x1)` with
+#'   a function `sq` defined inside the function, the fit works but
+#'   `predict()` stops with an error.
+#' * **If the global environment holds another object of the same name,
+#'   that one is used, without an error or a warning, and the predictions
+#'   are silently different.** After `y ~ I(x1 * k)` with a local `k = 2`,
+#'   `predict()` multiplies by a global `k = 10` if there is one.
+#'
+#' **A formula should therefore use only columns of `data` and functions
+#' that are available from the global environment or an attached package.**
+#' A constant is best written into the formula (`poly(x1, 2)`) or made a
+#' column of `data`.
+#'
 #' @section The fitted network:
 #' The fitted network is in the class of networks of the paper this package
 #' accompanies, which is the class of Schmidt-Hieber (2020):
@@ -201,9 +267,28 @@ check_outcome <- function(y, n) {
 #' @param x Covariates: a numeric matrix with one row per observation, a
 #'   numeric vector (read as a single covariate), or a data frame whose
 #'   columns are all numeric. Missing and infinite values are an error.
+#'   When the first argument of the call is a formula, the formula interface
+#'   is used instead; see `formula`.
 #' @param y Outcomes: a numeric vector with one value per row of `x`. Missing
 #'   and infinite values are an error. See the section on the scale of the
 #'   outcomes.
+#' @param formula A formula of the form `outcome ~ covariates`, for example
+#'   `y ~ x1 + x2`. See the section on the formula interface for what the
+#'   right-hand side may contain. **The formula interface is selected when
+#'   the first argument of the call is a formula**, given by position or as
+#'   `formula =`. `relunn(data = df, formula = y ~ x1)`, with `data` first,
+#'   does not work.
+#' @param data A data frame that holds the variables of `formula`. A variable
+#'   that is not a column of `data` is looked for in the place where the
+#'   formula was written; `data` may be omitted, and all variables are then
+#'   looked for there.
+#' @param subset Optional. The rows of `data` to use, as an expression that is
+#'   evaluated in `data`, for example `x1 > 0`; as in [stats::lm()].
+#' @param na.action Optional. A function that says what is done with the rows
+#'   that have a missing value in a variable of `formula`, as in
+#'   [stats::lm()]. When it is not given, the `na.action` setting of
+#'   [options()] is used, which is [stats::na.omit()] unless it was changed:
+#'   **such rows are dropped**. `na.action = na.fail` makes them an error.
 #' @param depth,width Number of hidden layers, and number of units in each
 #'   hidden layer. `NULL` (the default) uses the rule of
 #'   [relunn_architecture()] at the sample size `nrow(x)`; otherwise a single
@@ -248,6 +333,11 @@ check_outcome <- function(y, n) {
 #'   stays set after `relunn()` returns. R's own random number generator is
 #'   neither used nor changed, so `set.seed()` does not make a fit
 #'   reproducible.
+#' @param ... In the formula interface: the arguments of the matrix interface
+#'   other than `x` and `y`, that is `depth`, `width`, `a`, `dropout`,
+#'   `bound`, `rescale`, `steps`, `batch_size`, `lr`, `device` and `seed`. In
+#'   the matrix interface: not used, and **any argument that arrives here is
+#'   an error**, for example one with a misspelt name.
 #'
 #' @return An object of class `"relunn"`: a list with the elements
 #' * `engine`: the fitted parameters, as ordinary R matrices and vectors (the
@@ -257,6 +347,19 @@ check_outcome <- function(y, n) {
 #' * `scaling`: a list with the minimum (`min`) and the range (`range`) of
 #'   each covariate in `x`, or `NULL` when `rescale = FALSE`;
 #' * `n`, `d`: the number of observations and of covariates, as integers.
+#'
+#' A fit made with a formula has four more elements, from which
+#' [`predict()`][predict.relunn] builds the covariates of new data:
+#' * `terms`: the terms of the formula without the outcome, with the global
+#'   environment as their environment (see the section on the formula
+#'   interface);
+#' * `xlevels`: the levels of each factor covariate in the rows used for
+#'   fitting, or `NULL` when no covariate is a factor;
+#' * `contrasts`: the coding of each factor covariate, as
+#'   [stats::model.matrix()] reports it, or `NULL` when no covariate is a
+#'   factor;
+#' * `na.action`: the rows that were dropped for a missing value, or `NULL`
+#'   when none was.
 #'
 #' @references
 #' Schmidt-Hieber, J. (2020). Nonparametric regression using deep neural
@@ -275,12 +378,56 @@ check_outcome <- function(y, n) {
 #' fit
 #' predict(fit, x[1:5, ])
 #'
+#' # The formula interface. The factor `g` (four levels) becomes three dummy
+#' # columns, so the network has five covariates.
+#' df <- data.frame(y = y, x1 = x[, 1], x2 = x[, 2], g = gl(4, 50))
+#' fit <- relunn(y ~ x1 + x2 + g, data = df, steps = 50, seed = 1)
+#' fit
+#' # New data need the covariates only, not the outcome.
+#' predict(fit, df[1:5, c("x1", "x2", "g")])
+#'
 #' @export
-relunn <- function(x, y, depth = NULL, width = NULL, a = 0.4, dropout = 0.05,
-                   bound = Inf, rescale = TRUE, steps = 4000, batch_size = 256,
-                   lr = 1e-3, device = "cpu", seed = NULL) {
+relunn <- function(x, ...) {
+  # relunn() is a generic function: UseMethod() looks at the class of the
+  # first argument and calls relunn.formula() when it is a formula, and
+  # relunn.default() (the matrix interface) for anything else.
+  UseMethod("relunn")
+}
+
+#' @rdname relunn
+#' @export
+relunn.default <- function(x, y, depth = NULL, width = NULL, a = 0.4,
+                           dropout = 0.05, bound = Inf, rescale = TRUE,
+                           steps = 4000, batch_size = 256, lr = 1e-3,
+                           device = "cpu", seed = NULL, ...) {
   # All checks come first, so that a wrong argument is reported at once and
   # not after (or in the middle of) training.
+
+  # Unused arguments. The `...` is in the signature only because a method
+  # must accept the arguments of its generic, relunn(x, ...). It has the side
+  # effect that R no longer rejects an argument it cannot match, such as the
+  # misspelt `epochs = 5`: that argument lands in `...` and would be ignored
+  # without a word. So anything in `...` is rejected here, first of all.
+  # substitute(list(...)) is the call list(<the extra arguments>), not
+  # evaluated; as.list() splits it into its parts and [-1L] drops the first
+  # part, the name `list`. What is left is one entry for each extra argument.
+  extra <- as.list(substitute(list(...)))[-1L]
+  if (length(extra) > 0L) {
+    # names() is NULL when no extra argument has a name, and "" for each one
+    # without a name otherwise.
+    extra_names <- names(extra)
+    named <- extra_names[extra_names != ""]
+    n_unnamed <- length(extra) - length(named)
+    # Each name in backticks; the arguments without a name can only be
+    # counted. c() drops the pieces that are empty.
+    stop(
+      "unused argument(s): ",
+      paste(c(if (length(named) > 0L) sprintf("`%s`", named),
+              if (n_unnamed > 0L) sprintf("%d without a name", n_unnamed)),
+            collapse = ", "),
+      call. = FALSE
+    )
+  }
 
   # Covariates: turn a matrix, a vector or a data frame into a numeric matrix.
   # The helper stops if x is of another kind or holds a missing or infinite
@@ -373,6 +520,44 @@ relunn <- function(x, y, depth = NULL, width = NULL, a = 0.4, dropout = 0.05,
   )
 }
 
+#' @rdname relunn
+#' @export
+relunn.formula <- function(formula, data, subset, na.action, ...) {
+  # A formula has length 3 when it has a left-hand side (`~`, left, right) and
+  # length 2 when it has none (`~`, right).
+  if (length(formula) != 3L) {
+    stop("`formula` must have the outcome on its left-hand side, as in ",
+         "`outcome ~ covariates`.", call. = FALSE)
+  }
+
+  # The model frame: the variables of the formula, evaluated, for the rows
+  # that `subset` selects and `na.action` keeps. match.call() returns this
+  # very call with its arguments named; formula_frame_call() (in formula.R,
+  # where the reason for this construction is given) turns it into a call of
+  # stats::model.frame() with the same formula, data, subset and na.action;
+  # and eval(, parent.frame()) runs that call in the place relunn() was
+  # called from, where the names the user typed mean what the user meant.
+  call <- match.call(expand.dots = FALSE)
+  model_frame <- eval(formula_frame_call(call), parent.frame())
+
+  # The numeric covariate matrix (factors coded as numeric columns, no
+  # intercept) and the outcome. formula_covariates() returns the matrix as
+  # `$x` and the coding of the factors as `$contrasts`; it stops if the
+  # formula has an offset. model.response() takes the outcome from the model
+  # frame; unname() removes the row names it carries. The matrix interface
+  # does all the rest: the checks, the rescaling and the fit. `...` holds its
+  # settings. `x` and `y` are passed by name: if the user gave a `y =` (which
+  # is in `...`) next to the formula, R then stops and names `y` as given
+  # twice; passed by position, the user's `y` would take the place of `y`
+  # and push the outcome into `depth`, with an error about `depth`.
+  covariates <- formula_covariates(stats::terms(model_frame), model_frame)
+  y <- unname(stats::model.response(model_frame))
+  fit <- relunn.default(x = covariates$x, y = y, ...)
+
+  # Add what predict() needs to build the same covariates from new data.
+  formula_store(fit, model_frame, covariates$contrasts)
+}
+
 #' Predictions from a fitted ReLU network
 #'
 #' Evaluates a network fitted by [relunn()] at new covariate values. If the
@@ -384,12 +569,31 @@ relunn <- function(x, y, depth = NULL, width = NULL, a = 0.4, dropout = 0.05,
 #' it is mapped outside \eqn{[0, 1]} and the network is evaluated there.
 #'
 #' @param object A fit returned by [relunn()].
-#' @param newdata Covariates at which to predict, in one of the forms that
+#' @param newdata Covariates at which to predict. What it must be depends on
+#'   how the fit was made.
+#'
+#'   For a fit made with the matrix interface: one of the forms that
 #'   [relunn()] accepts for `x`, with the same number of columns as the data
 #'   used for fitting and in the same order. Columns are matched by position,
 #'   not by name. A numeric vector is always read as a single covariate; to
 #'   predict at one point of several covariates, pass a matrix with one row,
 #'   for example `x[1, , drop = FALSE]`.
+#'
+#'   **For a fit made with a formula: a data frame** that holds the variables
+#'   of the covariates, found by name; the outcome is not needed. The
+#'   covariates are built from it as when fitting: transformations are
+#'   computed again, and a factor or character column gets the columns and
+#'   the coding of the fit,
+#'   whichever of its levels occur in `newdata`. **Each variable must be of
+#'   the type it had when fitting**: a number stays a number, and a factor is
+#'   given as a factor or as text. These are errors: a level that no row used
+#'   for fitting had, a variable of another type, a variable that is absent,
+#'   and a missing value (no row is dropped at prediction). A factor in
+#'   `newdata` that carries contrasts of its own gets R's warning "contrasts
+#'   dropped"; the coding of the fit is used. Whatever the formula uses that
+#'   is not a column of `newdata` is looked for from the global environment,
+#'   **which can give wrong predictions without an error**; see the section
+#'   on the formula interface in [relunn()].
 #' @param ... Not used. It is there because the generic [stats::predict()]
 #'   has it.
 #'
@@ -405,8 +609,11 @@ relunn <- function(x, y, depth = NULL, width = NULL, a = 0.4, dropout = 0.05,
 #'
 #' @export
 predict.relunn <- function(object, newdata, ...) {
-  # The same conversion and checks as for the covariates of relunn().
-  x <- as_covariate_matrix(newdata)
+  # For a fit made with a formula, formula_newdata() builds the covariate
+  # matrix from the data frame `newdata`; for a fit made with the matrix
+  # interface it returns `newdata` as it is. Then the same conversion and
+  # checks as for the covariates of relunn().
+  x <- as_covariate_matrix(formula_newdata(object, newdata))
   # The first weight matrix has one column per covariate used for fitting, so
   # new data with another number of columns cannot be passed through it.
   if (ncol(x) != object$d) {
