@@ -63,12 +63,22 @@ jobs:
       # separately. Without this step the backend is absent,
       # torch::torch_is_installed() is FALSE, and every test and example that
       # trains a network is skipped: the check would pass without having
-      # tested anything. The last line stops the job if the download did not
-      # work, so that this cannot happen without a word.
+      # tested anything.
       - name: Install the torch backend
+        run: torch::install_torch()
+        shell: Rscript {0}
+
+      # Stop the job if the backend cannot be used, so that the tests are
+      # never skipped without a word. This must be a step of its own: each
+      # step is a new R session, and torch::torch_is_installed() fails with
+      # "cannot change value of locked binding for '.torch_can_load'" when it
+      # is called in the session that has just installed the backend (torch
+      # 0.17.0). The second line creates a tensor, which fails if libtorch
+      # cannot be loaded.
+      - name: Check that the torch backend works
         run: |
-          torch::install_torch()
           stopifnot(torch::torch_is_installed())
+          print(torch::torch_tensor(1))
         shell: Rscript {0}
 
       # Build the package and run R CMD check (with --as-cran by default). A

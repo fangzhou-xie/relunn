@@ -27,7 +27,7 @@ cat(
   badge_lifecycle("stable"),
   badge_cran_release("relunn", "green"),
   badge_cran_download("relunn", "grand-total", "green"),
-  badge_cran_checks("relunn"),
+  # badge_cran_checks("relunn"),
   badge_github_actions("fangzhou-xie/relunn")
 )
 ```

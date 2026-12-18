@@ -8,8 +8,6 @@
 [![](https://img.shields.io/badge/lifecycle-stable-brightgreen.svg)](https://lifecycle.r-lib.org/articles/stages.html#stable)
 [![](https://www.r-pkg.org/badges/version/relunn?color=green)](https://cran.r-project.org/package=relunn)
 [![](http://cranlogs.r-pkg.org/badges/grand-total/relunn?color=green)](https://cran.r-project.org/package=relunn)
-[![CRAN
-checks](https://badges.cranchecks.info/summary/relunn.svg)](https://cran.r-project.org/web/checks/check_results_relunn.html)
 [![R build
 status](https://github.com/fangzhou-xie/relunn/workflows/R-CMD-check/badge.svg)](https://github.com/fangzhou-xie/relunn/actions)
 <!-- badges: end -->
