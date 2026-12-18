@@ -1,0 +1,79 @@
+# Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
+# (the "check-standard" example), with one step added for torch; see below.
+# Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+
+# When the workflow runs: on every push to the main branch, and on every pull
+# request.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+# The README badge finds this workflow by this name, so the name must stay
+# "R-CMD-check" (badger::badge_github_actions() uses that name by default).
+name: R-CMD-check
+
+permissions: read-all
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
+
+    strategy:
+      # Let the other systems finish when one of them fails.
+      fail-fast: false
+      # One job per line: the package is checked on each of these five
+      # combinations of operating system and R version. Delete a line to
+      # check on fewer.
+      matrix:
+        config:
+          - {os: macos-latest,   r: 'release'}
+          - {os: windows-latest, r: 'release'}
+          - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
+          - {os: ubuntu-latest,   r: 'release'}
+          - {os: ubuntu-latest,   r: 'oldrel-1'}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+
+    steps:
+      # Get the code of the repository.
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      # Install R, in the version of this job.
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+
+      # Install the packages in Imports and Suggests of DESCRIPTION (torch and
+      # testthat among them), and rcmdcheck, which runs the check.
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      # Added for this package. The R package torch does not contain its
+      # backend (the libtorch and lantern binaries); it downloads them
+      # separately. Without this step the backend is absent,
+      # torch::torch_is_installed() is FALSE, and every test and example that
+      # trains a network is skipped: the check would pass without having
+      # tested anything. The last line stops the job if the download did not
+      # work, so that this cannot happen without a word.
+      - name: Install the torch backend
+        run: |
+          torch::install_torch()
+          stopifnot(torch::torch_is_installed())
+        shell: Rscript {0}
+
+      # Build the package and run R CMD check (with --as-cran by default). A
+      # warning or an error makes the job fail.
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
